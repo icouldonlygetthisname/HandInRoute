@@ -1,0 +1,9 @@
+## Interface: 16001
+## Title: Hand-In Route
+## Notes: Plans the fastest route to hand in every completed quest in your log on WoW Forever, using QuestieDB and Shortest Path Forever.
+## Author: icouldonlygetthisname
+## Version: 0.2.1
+## Category: Quests
+## OptionalDeps: QuestieDB, ShortestPathForever
+
+Core.lua
