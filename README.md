@@ -13,6 +13,8 @@ It finds who each completed quest is handed in to using QuestieDB. Hand-in NPCs 
 
 The arrow stays on each stop until every quest there is handed in, then moves to the next. Handing in a quest out of order takes it off its stop too, and the route ends by itself when everything is in.
 
+Talk to the NPC and every quest on the route is handed in for you. If a quest has a choice of rewards, the reward window stays open for you to choose and complete it. Quests that cost money to hand in are also left for you to confirm. `/handins stop` turns this off along with the route, and quests that weren't on the route are never touched.
+
 Run `/handins` again at any time to replan from where you are.
 
 ## Needs
