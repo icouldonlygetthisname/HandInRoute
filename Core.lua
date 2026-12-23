@@ -360,7 +360,6 @@ end
 local planning
 local pendingRoute -- the route waits for combat to end
 local active -- the stops of the running route, each with the quests still to hand in there
-local handins = {} -- [questID] = true for every planned quest not handed in yet, handed in for the player at the NPC
 
 local function Minutes(seconds)
     local minutes = math.floor(seconds / 60 + 0.5)
@@ -406,31 +405,26 @@ local function Navigate()
     end
     local ok, accepted = pcall(api.NavigateRoute, OWNER, stops)
     if not (ok and accepted) then
-        active, handins = nil, {}
+        active = nil
         Say("Shortest Path couldn't start the route. Check that journeys are on in /path, and try again after landing or leaving an instance.")
-    end
-end
-
--- Forgets a route the player ended in /path, or whose arrow another guide took.
-local function DropLostRoute()
-    local api = SPF()
-    if active and not pendingRoute and api then
-        local current, why = api.CurrentStop(OWNER)
-        if not current and why ~= "loading" then
-            active, handins = nil, {}
-        end
     end
 end
 
 -- A quest handed in or dropped: it leaves its stop, a stop with nothing left leaves the route, and the arrow moves
 -- on. Quests handed in out of order leave their stops too.
 local function HandedIn(questID)
-    handins[questID] = nil
-    DropLostRoute()
     if not active then
         return
     end
     local api = SPF()
+    if not pendingRoute and api then
+        local current, why = api.CurrentStop(OWNER)
+        if not current and why ~= "loading" then
+            -- The player ended the route in /path, or another guide took the arrow.
+            active = nil
+            return
+        end
+    end
     local changed = false
     for index = #active, 1, -1 do
         local quests = active[index].quests
@@ -459,7 +453,7 @@ local function HandedIn(questID)
 end
 
 local function Finish(stops, order, total, estimated, missing, done, inLog)
-    active, handins = {}, {}
+    active = {}
     Say(("%d of %d quests in your log are complete. Route: %d %s, %s."):format(
         #done, inLog, #order, #order == 1 and "stop" or "stops", Minutes(total)))
     for position, index in ipairs(order) do
@@ -467,7 +461,6 @@ local function Finish(stops, order, total, estimated, missing, done, inLog)
         local titles = {}
         for _, quest in ipairs(stop.quests) do
             titles[#titles + 1] = quest.title
-            handins[quest.id] = true
         end
         Say(("%d. %s (%s): %s"):format(position, stop.name, MapName(stop.map), table.concat(titles, ", ")))
         if position <= MAX_STOPS then
@@ -574,8 +567,9 @@ end
 ---------------------------------------------------------------------------------------------------------------------
 -- Handing in at the NPC
 
-local function Planned(questID)
-    return Number(questID) and handins[questID] == true
+-- Only quests in the log: a repeatable one offered straight from the NPC would be handed in over and over.
+local function InLog(questID)
+    return Number(questID) and questID > 0 and C_QuestLog.IsOnQuest(questID)
 end
 
 -- The most reward choices the quest window or the quest log knows of. The window's count can still be 0 just after
@@ -586,12 +580,12 @@ local function RewardChoices(questID)
     return math.max(choices, ok and Number(logged) and logged or 0)
 end
 
--- Each quest window opens the next, up to the reward: picks a planned quest, continues, and takes the reward unless
+-- Each quest window opens the next, up to the reward: picks a completed quest, continues, and takes the reward unless
 -- there is one to choose or money to pay.
 local windows = {
     GOSSIP_SHOW = function()
         for _, quest in ipairs(C_GossipInfo.GetActiveQuests()) do
-            if quest.isComplete and Planned(quest.questID) then
+            if quest.isComplete and InLog(quest.questID) then
                 C_GossipInfo.SelectActiveQuest(quest.questID)
                 return
             end
@@ -600,7 +594,7 @@ local windows = {
     QUEST_GREETING = function()
         for index = 1, GetNumActiveQuests() do
             local _, complete = GetActiveTitle(index)
-            if complete and Planned(GetActiveQuestID(index)) then
+            if complete and InLog(GetActiveQuestID(index)) then
                 ---@diagnostic disable-next-line: redundant-parameter
                 SelectActiveQuest(index) -- takes the greeting index, as Blizzard's QuestFrame does
                 return
@@ -608,13 +602,13 @@ local windows = {
         end
     end,
     QUEST_PROGRESS = function()
-        if Planned(GetQuestID()) and IsQuestCompletable() then
+        if InLog(GetQuestID()) and IsQuestCompletable() then
             CompleteQuest()
         end
     end,
     QUEST_COMPLETE = function()
         local questID = GetQuestID()
-        if not Planned(questID) then
+        if not InLog(questID) then
             return
         end
         local choices = RewardChoices(questID)
@@ -640,7 +634,6 @@ events:SetScript("OnEvent", function(_, event, questID)
             Navigate()
         end
     elseif windows[event] then
-        DropLostRoute()
         windows[event]()
     elseif Number(questID) then
         HandedIn(questID)
@@ -652,10 +645,9 @@ SLASH_HANDINROUTE2 = "/hir"
 SlashCmdList.HANDINROUTE = function(input)
     local command = strtrim(input or ""):lower()
     if command == "stop" then
-        local running = next(handins) ~= nil
-        pendingRoute, active, handins = nil, nil, {}
+        pendingRoute, active = nil, nil
         local api = SPF()
-        if (api and api.Cancel(OWNER)) or running then
+        if api and api.Cancel(OWNER) then
             Say("route stopped.")
         else
             Say("no hand-in route is running.")
@@ -671,4 +663,3 @@ end
 ns.Order = Order
 ns.BuildStops = BuildStops
 ns.HandedIn = HandedIn
-ns.Finish = Finish
